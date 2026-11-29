@@ -1,0 +1,164 @@
+# lidsleep
+
+**Choose whether closing your MacBook's lid puts it to sleep, and see at a glance when it won't.**
+
+macOS sleeps a MacBook the moment you close the lid, unless an external display, keyboard and
+power are all connected. That gets in the way when you want a long job to keep running with the
+lid shut: a build, a download, an agent working through a task, music playing to a speaker.
+
+macOS has a setting for this, `pmset disablesleep`, but no button for it and no sign that it's on.
+lidsleep adds both:
+
+```
+ lidsleep off   ──►  close the lid, the Mac keeps running   ──►  ☕︎ in the menu bar
+ lidsleep on    ──►  back to normal: the lid sleeps the Mac ──►  icon gone
+```
+
+- **A terminal toggle.** `lidsleep` shows the current state and a small menu; `lidsleep on`,
+  `off` and `toggle` work in scripts.
+- **A menu bar icon** (☕︎) while the Mac will stay awake with the lid closed, so you don't leave it
+  on by accident and run the battery flat in a bag. Click it to switch back.
+- **Follows changes made anywhere.** The icon checks the setting every few seconds and after the
+  Mac wakes, so it's right whether you switched it from the menu, the terminal or `pmset` itself.
+- **Nothing running in the background but a timer.** The icon is a small
+  [Hammerspoon](https://www.hammerspoon.org) module; the command is a bash script.
+
+---
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Using it](#using-it)
+- [Settings](#settings)
+- [How it works](#how-it-works)
+- [Things to know](#things-to-know)
+- [Uninstall](#uninstall)
+- [Files](#files)
+
+---
+
+## Requirements
+
+| | |
+|---|---|
+| **macOS** | A MacBook. Tested on macOS 27; `pmset disablesleep` has been around for many releases. |
+| **[Homebrew](https://brew.sh)** | Only for the menu bar icon: the installer uses it to install Hammerspoon. With `--no-menubar` you need nothing but macOS. |
+| **An admin account** | Changing the setting asks for your password (sudo in the terminal, a macOS dialog from the menu bar). |
+
+## Install
+
+```bash
+git clone https://github.com/tyler-berggren/lidsleep.git ~/dev/lidsleep
+cd ~/dev/lidsleep
+./install.sh
+```
+
+The installer is safe to re-run, and does this:
+
+1. Links `~/.local/bin/lidsleep` to the script in this folder, so a `git pull` updates it. Set
+   `BIN_DIR` to put it somewhere else.
+2. Installs **Hammerspoon** with Homebrew, if it's missing.
+3. Links `~/.hammerspoon/lidsleep.lua` to the module in this folder, and adds a marked block to
+   `~/.hammerspoon/init.lua` that loads it. Anything else in your `init.lua` is left alone.
+4. Starts or reloads Hammerspoon.
+
+The module needs no Accessibility or other permissions. If Hammerspoon is new on this Mac, tick
+**Hammerspoon → Preferences → Launch Hammerspoon at login** so the icon is there after a restart.
+
+Just the command, no Hammerspoon:
+
+```bash
+./install.sh --no-menubar
+```
+
+Check everything at once:
+
+```bash
+./install.sh --status
+```
+
+```
+command:  /Users/you/.local/bin/lidsleep -> /Users/you/dev/lidsleep/lidsleep
+module:   /Users/you/.hammerspoon/lidsleep.lua -> /Users/you/dev/lidsleep/lidsleep.lua
+init.lua: hooked
+config:   none (icon only while lid sleep is off)
+state:    Lid sleep: ON — Mac sleeps normally when the lid closes
+running:  lid sleep ON (normal); icon hidden; show awake; every 5s
+```
+
+## Using it
+
+In a terminal:
+
+```bash
+lidsleep           # the current state and a menu: arrows or j/k, Enter, q or Esc
+lidsleep off       # stay awake with the lid closed
+lidsleep on        # back to normal
+lidsleep toggle
+lidsleep status    # exits 0 when the lid sleeps the Mac, 1 when it stays awake
+```
+
+In the menu bar, ☕︎ means lid sleep is off. Click it to see the state and pick
+**Sleep when the lid closes (normal)**; macOS asks for your password.
+
+## Settings
+
+`~/.config/lidsleep/config.json`, every key optional. Reload Hammerspoon after changing it
+(Hammerspoon menu → Reload Config, or re-run `./install.sh`).
+
+| Key | Default | |
+|---|---|---|
+| `show` | `"awake"` | `"awake"`: an icon only while lid sleep is off. `"always"`: an icon in both states (a dim ☾ while it's on), so you can switch it off from the menu bar too. `./install.sh --show always` sets it. |
+| `awakeIcon` | `"☕︎"` | The menu bar text while lid sleep is off. |
+| `sleepIcon` | `"☾"` | The menu bar text while lid sleep is on, with `"show": "always"`. |
+| `interval` | `5` | Seconds between checks. |
+
+```json
+{ "show": "always", "awakeIcon": "👁" }
+```
+
+## How it works
+
+Both halves use the same system setting. `sudo pmset -a disablesleep 1` stops the Mac sleeping,
+including on lid close; `0` puts it back. `pmset -g` reports `SleepDisabled 1` while it's on.
+
+The command reads and sets it directly. The Hammerspoon module runs `pmset -g` every `interval`
+seconds and when the Mac wakes or unlocks, as a background task so Hammerspoon never waits on it,
+and shows or hides the icon. Switching from the menu runs `pmset` through
+`osascript ... with administrator privileges`, which is where the password dialog comes from.
+
+## Things to know
+
+- **The battery.** With lid sleep off, a closed MacBook keeps running on battery until it's flat.
+  That's what the icon is for.
+- **Heat.** A closed MacBook cools less well. Don't run it hard inside a bag or sleeve.
+- **It's every kind of sleep.** `disablesleep` stops idle sleep too, not only lid sleep. The
+  display still turns off on its own schedule.
+- **Sleeping on purpose.** Apple menu → Sleep still works while lid sleep is off.
+
+## Uninstall
+
+```bash
+./install.sh --uninstall
+```
+
+This removes the command link, the module link and the block in `~/.hammerspoon/init.lua`. It
+doesn't change the lid setting, and prints what it is, so run `lidsleep on` first if you want the
+normal behaviour back. Hammerspoon and `~/.config/lidsleep/` are left in place.
+
+## Files
+
+| Path | What |
+|---|---|
+| `lidsleep` | The command: menu, `status`, `on`, `off`, `toggle`. |
+| `lidsleep.lua` | The Hammerspoon module: the menu bar icon and its menu. |
+| `install.sh` | Install, update, settings, status, uninstall. |
+| `~/.config/lidsleep/config.json` | Your settings. |
+
+---
+
+Works alongside [dictate-around](https://github.com/tyler-berggren/dictate-around), which also
+runs in Hammerspoon; each installer manages only its own block in `init.lua`.
+
+MIT licensed. See [LICENSE](LICENSE).

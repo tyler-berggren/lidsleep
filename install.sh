@@ -1,0 +1,154 @@
+#!/bin/bash
+# lidsleep installer: a terminal toggle for whether closing the lid sleeps your Mac, and a menu
+# bar icon that shows when it won't. macOS only. https://github.com/tyler-berggren/lidsleep
+#
+#   ./install.sh                   install or update (safe to re-run)
+#   ./install.sh --no-menubar      the `lidsleep` command only, without Hammerspoon or the icon
+#   ./install.sh --show <when>     "awake" (default): an icon only while lid sleep is off;
+#                                  "always": an icon in both states
+#   ./install.sh --status          what's installed, and the current state
+#   ./install.sh --uninstall       remove the command, the Hammerspoon hook and the module link
+#                                  (keeps Hammerspoon, your settings, and the lid setting itself)
+#
+# What it does:
+#   - links ~/.local/bin/lidsleep to the lidsleep script in this folder (BIN_DIR to change it)
+#   - installs Hammerspoon with Homebrew when it's missing
+#   - links ~/.hammerspoon/lidsleep.lua to lidsleep.lua in this folder, so a `git pull` updates it
+#   - adds a marked block to ~/.hammerspoon/init.lua that loads it
+#   - writes "show" to ~/.config/lidsleep/config.json when you pass --show
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CLI_SRC="$HERE/lidsleep"
+MODULE_SRC="$HERE/lidsleep.lua"
+BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
+CLI_LINK="$BIN_DIR/lidsleep"
+HS_DIR="$HOME/.hammerspoon"
+HS_INIT="$HS_DIR/init.lua"
+HS_LINK="$HS_DIR/lidsleep.lua"
+CONFIG="$HOME/.config/lidsleep/config.json"
+BEGIN="-- BEGIN:lidsleep (managed by lidsleep install.sh)"
+END="-- END:lidsleep"
+BREW_BIN="/opt/homebrew/bin"                 # Apple silicon
+[ -d "$BREW_BIN" ] || BREW_BIN="/usr/local/bin"  # Intel
+
+say()  { printf '%s\n' "$*"; }
+warn() { printf '! %s\n' "$*" >&2; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+
+config_set() {  # config_set <key> <value>; value "default" removes the key
+  mkdir -p "$(dirname "$CONFIG")"
+  /usr/bin/python3 -I - "$CONFIG" "$1" "$2" <<'PY'
+import json, os, sys
+path, key, value = sys.argv[1:4]
+real = os.path.realpath(path)  # write through a symlink, e.g. to a dotfiles repo
+cfg = json.load(open(real)) if os.path.exists(real) else {}
+if value == "default":
+    cfg.pop(key, None)
+else:
+    cfg[key] = value
+with open(real, "w") as f:
+    json.dump(cfg, f, indent=2)
+    f.write("\n")
+PY
+}
+
+remove_block() {
+  [ -f "$HS_INIT" ] || return 0
+  /usr/bin/awk -v b="$BEGIN" -v e="$END" '
+    $0 == b { skip = 1; next }
+    $0 == e { skip = 0; next }
+    !skip' "$HS_INIT" > "$HS_INIT.tmp" && mv "$HS_INIT.tmp" "$HS_INIT"
+}
+
+reload_hammerspoon() {
+  if pgrep -x Hammerspoon >/dev/null; then
+    "$BREW_BIN/hs" -t 5 -c 'hs.timer.doAfter(0.2, hs.reload)' >/dev/null 2>&1 || { killall Hammerspoon; sleep 1; open -a Hammerspoon; }
+  else
+    open -a Hammerspoon
+  fi
+}
+
+link() {  # link <src> <dest>: leave a different real file alone; replace links and identical copies
+  if [ -e "$2" ] && [ ! -L "$2" ] && ! cmp -s "$1" "$2"; then
+    warn "$2 exists and differs from this folder's version. Move it aside and re-run."
+    exit 1
+  fi
+  mkdir -p "$(dirname "$2")"
+  ln -sfn "$1" "$2"
+}
+
+MENUBAR=1; SHOW=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --status)
+      [ -L "$CLI_LINK" ] && say "command:  $CLI_LINK -> $(readlink "$CLI_LINK")" || say "command:  not linked"
+      [ -L "$HS_LINK" ] && say "module:   $HS_LINK -> $(readlink "$HS_LINK")" || say "module:   not linked"
+      grep -qxF -e "$BEGIN" "$HS_INIT" 2>/dev/null && say "init.lua: hooked" || say "init.lua: not hooked"
+      [ -f "$CONFIG" ] && say "config:   $(tr -d '\n' < "$CONFIG" | tr -s ' ')" || say "config:   none (icon only while lid sleep is off)"
+      say "state:    $("$CLI_SRC" status || true)"
+      if pgrep -x Hammerspoon >/dev/null; then
+        say "running:  $("$BREW_BIN/hs" -t 5 -c 'return package.loaded["lidsleep"] and package.loaded["lidsleep"].status() or "module not loaded"' 2>&1)"
+      else
+        say "running:  Hammerspoon is not running"
+      fi
+      exit 0 ;;
+    --uninstall)
+      remove_block
+      [ -L "$HS_LINK" ] && rm "$HS_LINK"
+      [ -L "$CLI_LINK" ] && rm "$CLI_LINK"
+      pgrep -x Hammerspoon >/dev/null && reload_hammerspoon
+      say "Removed the lidsleep command, hook and module link."
+      say "Left in place: Hammerspoon, $CONFIG, and the lid setting as it is now:"
+      say "  $("$CLI_SRC" status || true)"
+      exit 0 ;;
+    --no-menubar) MENUBAR=""; shift ;;
+    --show)
+      SHOW="${2:?--show needs awake, always or default}"
+      case "$SHOW" in awake|always|default) ;; *) warn "--show takes awake, always or default"; exit 1 ;; esac
+      shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 1 ;;
+  esac
+done
+
+[ "$(uname)" = "Darwin" ] || { warn "lidsleep is macOS only."; exit 1; }
+[ -f "$CLI_SRC" ] && [ -f "$MODULE_SRC" ] || { warn "Missing files in $HERE"; exit 1; }
+
+# 1. The command
+chmod +x "$CLI_SRC"
+link "$CLI_SRC" "$CLI_LINK"
+say "Linked $CLI_LINK -> $CLI_SRC"
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *) warn "$BIN_DIR is not on your PATH. Add to your shell profile: export PATH=\"$BIN_DIR:\$PATH\"" ;;
+esac
+
+[ -n "$SHOW" ] && config_set show "$SHOW"
+
+if [ -z "$MENUBAR" ]; then
+  say ""
+  say "lidsleep is installed (command only). Run: lidsleep"
+  exit 0
+fi
+
+# 2. Hammerspoon
+if [ ! -d /Applications/Hammerspoon.app ]; then
+  command -v brew >/dev/null || { warn "The menu bar icon runs in Hammerspoon, which needs Homebrew to install: https://brew.sh"; warn "Install Homebrew and re-run, or re-run with --no-menubar. The lidsleep command already works."; exit 1; }
+  brew install --cask hammerspoon
+fi
+
+# 3. Module link and init.lua hook
+link "$MODULE_SRC" "$HS_LINK"
+remove_block
+printf '%s\nlidsleep = require("lidsleep")\n%s\n' "$BEGIN" "$END" >> "$HS_INIT"
+
+reload_hammerspoon
+
+say ""
+say "lidsleep is installed. Run: lidsleep"
+say "The menu bar shows ☕︎ while lid sleep is off (the Mac stays awake with the lid closed)."
+say "If Hammerspoon is new on this Mac: Hammerspoon > Preferences > Launch Hammerspoon at login."
+say ""
+say "Check it any time: $0 --status"
