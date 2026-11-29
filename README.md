@@ -10,16 +10,16 @@ macOS has a setting for this, `pmset disablesleep`, but no button for it and no 
 lidsleep adds both:
 
 ```
- lidsleep off   ──►  close the lid, the Mac keeps running   ──►  ☕︎ in the menu bar
- lidsleep on    ──►  back to normal: the lid sleeps the Mac ──►  icon gone
+ lidsleep   ──►  close the lid, the Mac keeps running   ──►  ☕︎ in the menu bar
+ lidsleep   ──►  back to normal: the lid sleeps the Mac ──►  icon gone
 ```
 
-- **A terminal toggle.** `lidsleep` shows the current state and a small menu; `lidsleep on`,
-  `off` and `toggle` work in scripts.
-- **A menu bar icon** (☕︎) while the Mac will stay awake with the lid closed, so you don't leave it
+- **One command that toggles.** `lidsleep` switches to the other state and says which it's in
+  now. `lidsleep on`, `off` and `status` are there for scripts.
+- **A menu bar icon**, a coffee cup, while the Mac will stay awake with the lid closed, so you don't leave it
   on by accident and run the battery flat in a bag. Click it to switch back.
 - **Follows changes made anywhere.** The icon checks the setting every few seconds and after the
-  Mac wakes, so it's right whether you switched it from the menu, the terminal or `pmset` itself.
+  Mac wakes, so it's right whether you switched it from the icon's menu, the terminal or `pmset` itself.
 - **Nothing running in the background but a timer.** The icon is a small
   [Hammerspoon](https://www.hammerspoon.org) module; the command is a bash script.
 
@@ -92,14 +92,19 @@ running:  lid sleep ON (normal); icon hidden; show awake; every 5s
 In a terminal:
 
 ```bash
-lidsleep           # the current state and a menu: arrows or j/k, Enter, q or Esc
-lidsleep off       # stay awake with the lid closed
-lidsleep on        # back to normal
-lidsleep toggle
+lidsleep           # switch: stay awake with the lid closed, or back to normal
+lidsleep off       # stay awake with the lid closed, whatever the state now
+lidsleep on        # back to normal, whatever the state now
 lidsleep status    # exits 0 when the lid sleeps the Mac, 1 when it stays awake
 ```
 
-In the menu bar, ☕︎ means lid sleep is off. Click it to see the state and pick
+Switching asks for your password (sudo), then prints the new state:
+
+```
+Lid sleep: OFF — Mac stays awake with the lid closed
+```
+
+In the menu bar, the coffee cup means lid sleep is off. Click it to see the state and pick
 **Sleep when the lid closes (normal)**; macOS asks for your password.
 
 ## Settings
@@ -155,7 +160,7 @@ normal behaviour back. Hammerspoon and `~/.config/lidsleep/` are left in place.
 
 | Path | What |
 |---|---|
-| `lidsleep` | The command: menu, `status`, `on`, `off`, `toggle`. |
+| `lidsleep` | The command: toggle, `status`, `on`, `off`. |
 | `lidsleep.lua` | The Hammerspoon module: the menu bar icon and its menu. |
 | `install.sh` | Install, update, settings, status, uninstall. |
 | `~/.config/lidsleep/config.json` | Your settings. |

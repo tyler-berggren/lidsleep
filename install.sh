@@ -148,7 +148,7 @@ reload_hammerspoon
 
 say ""
 say "lidsleep is installed. Run: lidsleep"
-say "The menu bar shows ☕︎ while lid sleep is off (the Mac stays awake with the lid closed)."
+say "The menu bar shows a coffee cup while lid sleep is off (the Mac stays awake with the lid closed)."
 say "If Hammerspoon is new on this Mac: Hammerspoon > Preferences > Launch Hammerspoon at login."
 say ""
 say "Check it any time: $0 --status"

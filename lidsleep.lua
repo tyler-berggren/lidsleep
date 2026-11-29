@@ -2,12 +2,12 @@
 --
 -- A Hammerspoon module, installed by install.sh. https://github.com/tyler-berggren/lidsleep
 --
---   lid sleep off   ☕︎ in the menu bar: closing the lid will NOT sleep the Mac
+--   lid sleep off   a coffee cup in the menu bar: closing the lid will NOT sleep the Mac
 --   lid sleep on    no icon (the macOS default), or a dim ☾ with "show": "always"
 --   click the icon  see the state and switch it; macOS asks for your password
 --
 -- It reads `pmset -g` every few seconds and after the Mac wakes, so a change made in a
--- terminal (`lidsleep off`, `sudo pmset -a disablesleep 1`) shows up on its own.
+-- terminal (`lidsleep`, `sudo pmset -a disablesleep 1`) shows up on its own.
 --
 -- Settings: ~/.config/lidsleep/config.json (every key optional)
 --   show       "awake" (default): an icon only while lid sleep is off; "always": an icon in
