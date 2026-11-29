@@ -109,14 +109,18 @@ In the menu bar, ☕︎ means lid sleep is off. Click it to see the state and pi
 
 | Key | Default | |
 |---|---|---|
-| `show` | `"awake"` | `"awake"`: an icon only while lid sleep is off. `"always"`: an icon in both states (a dim ☾ while it's on), so you can switch it off from the menu bar too. `./install.sh --show always` sets it. |
-| `awakeIcon` | `"☕︎"` | The menu bar text while lid sleep is off. |
-| `sleepIcon` | `"☾"` | The menu bar text while lid sleep is on, with `"show": "always"`. |
+| `show` | `"awake"` | `"awake"`: an icon only while lid sleep is off. `"always"`: an icon in both states (a dim crescent while it's on), so you can switch it off from the menu bar too. `./install.sh --show always` sets it. |
+| `awakeIcon` | `"cup"` | The icon while lid sleep is off: `"cup"`, a coffee cup drawn at the height of the system icons, or any text, such as an emoji. |
+| `sleepIcon` | `"moon"` | The icon while lid sleep is on, with `"show": "always"`: `"moon"`, a crescent, or any text. |
 | `interval` | `5` | Seconds between checks. |
+| `iconSize` | `18` | Font size for a text icon. |
+| `iconOffset` | `0` | Points to move a text icon down (negative: up) if it sits off-centre. |
 
 ```json
 { "show": "always", "awakeIcon": "👁" }
 ```
+
+The drawn icons follow the menu bar's colour like the system's own; an emoji keeps its colours.
 
 ## How it works
 

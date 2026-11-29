@@ -12,9 +12,12 @@
 -- Settings: ~/.config/lidsleep/config.json (every key optional)
 --   show       "awake" (default): an icon only while lid sleep is off; "always": an icon in
 --              both states
---   awakeIcon  menu bar text while lid sleep is off; default "☕︎"
---   sleepIcon  menu bar text while lid sleep is on, with "show": "always"; default "☾"
+--   awakeIcon  the icon while lid sleep is off: "cup" (default, a drawn coffee cup) or any text,
+--              such as an emoji
+--   sleepIcon  the icon while lid sleep is on, with "show": "always": "moon" (default) or any text
 --   interval   seconds between checks; default 5
+--   iconSize   font size for a text icon; default 18
+--   iconOffset points to move a text icon down (negative: up) if it sits off-centre; default 0
 
 require("hs.ipc") -- lets `hs -c` (and install.sh --status) talk to Hammerspoon
 
@@ -23,7 +26,7 @@ local M = {}
 local HOME = os.getenv("HOME")
 M.configPath = HOME .. "/.config/lidsleep/config.json"
 
-local defaults = { show = "awake", awakeIcon = "☕︎", sleepIcon = "☾", interval = 5 }
+local defaults = { show = "awake", awakeIcon = "cup", sleepIcon = "moon", interval = 5, iconSize = 18, iconOffset = 0 }
 local cfg = {}
 local item = nil         -- the hs.menubar item, while one is shown
 local disabled = nil     -- true: lid sleep off (stays awake); false: on; nil: not read yet
@@ -45,6 +48,8 @@ local function loadConfig()
   end
   cfg.interval = tonumber(cfg.interval) or defaults.interval
   if cfg.interval < 1 then cfg.interval = 1 end
+  cfg.iconSize = tonumber(cfg.iconSize) or defaults.iconSize
+  cfg.iconOffset = tonumber(cfg.iconOffset) or defaults.iconOffset
 end
 
 local function setDisabled(value)
@@ -76,6 +81,80 @@ local function menu()
   }
 end
 
+-- Icons are drawn into images the height of the menu bar's own icons (18 points), as templates
+-- so macOS colours them for a light or dark menu bar. Menu bar text would be drawn at the small
+-- menu bar font size instead, which leaves a symbol like ☕︎ half the height of its neighbours.
+-- Shapes are drawn at 2x on a 36 x 36 canvas, i.e. in 18-point units times S.
+local S = 2
+local INK = { white = 0, alpha = 1 }
+
+local shapes = {
+  cup = function(alpha)
+    local ink = { white = 0, alpha = alpha }
+    local line = function(x1, y1, x2, y2, x3, y3)  -- a soft S-curve of steam
+      return { type = "segments", action = "stroke", strokeColor = ink, strokeWidth = 1.4 * S,
+               strokeCapStyle = "round", closed = false,
+               coordinates = { { x = x1 * S, y = y1 * S }, { x = x2 * S, y = y2 * S }, { x = x3 * S, y = y3 * S } },
+               curved = true }
+    end
+    return {
+      -- body: a mug with rounded bottom corners
+      { type = "rectangle", action = "fill", fillColor = ink,
+        frame = { x = 1.5 * S, y = 7.5 * S, w = 11 * S, h = 9 * S },
+        roundedRectRadii = { xRadius = 2.5 * S, yRadius = 2.5 * S } },
+      -- handle
+      { type = "oval", action = "stroke", strokeColor = ink, strokeWidth = 1.6 * S,
+        frame = { x = 10.5 * S, y = 9 * S, w = 6 * S, h = 5.5 * S } },
+      -- steam
+      line(4.5, 5.5, 5.5, 3.5, 4.5, 1.5),
+      line(7.5, 5.5, 8.5, 3.5, 7.5, 1.5),
+      line(10.5, 5.5, 11.5, 3.5, 10.5, 1.5),
+    }
+  end,
+  moon = function(alpha)
+    return {
+      { type = "circle", action = "fill", fillColor = { white = 0, alpha = alpha },
+        center = { x = 9 * S, y = 9 * S }, radius = 7 * S },
+      -- bite out of it, leaving a crescent
+      { type = "circle", action = "fill", fillColor = INK, compositeRule = "destinationOut",
+        center = { x = 12.5 * S, y = 6.5 * S }, radius = 6.5 * S },
+    }
+  end,
+}
+
+local iconCache = {}
+local function icon(name, dim)
+  local key = name .. (dim and ":dim" or "") .. ":" .. cfg.iconSize .. ":" .. cfg.iconOffset
+  if iconCache[key] then return iconCache[key] end
+  local alpha = dim and 0.45 or 1
+  local c, w
+  if shapes[name] then
+    w = 18
+    c = hs.canvas.new({ x = 0, y = 0, w = w * S, h = 18 * S })
+    for i, el in ipairs(shapes[name](alpha)) do c[i] = el end
+  else
+    -- Any other value is text, such as an emoji, drawn at iconSize.
+    local styled = hs.styledtext.new(name, {
+      font = { size = cfg.iconSize * S },
+      color = { white = 0, alpha = alpha },
+      paragraphStyle = { alignment = "center" },
+    })
+    local tw = hs.drawing.getTextDrawingSize(styled).w / S
+    w = math.max(18, math.ceil(tw) + 2)
+    c = hs.canvas.new({ x = 0, y = 0, w = w * S, h = 18 * S })
+    -- Text sits low in its line box; lift it so the glyph is centred.
+    c[1] = { type = "text", text = styled,
+             frame = { x = 0, y = (cfg.iconOffset - cfg.iconSize * 0.22) * S, w = w * S, h = 24 * S } }
+  end
+  local img = c:imageFromCanvas()
+  c:delete()
+  img:size({ w = w, h = 18 })
+  -- Emoji keep their colours; everything else follows the menu bar's colour.
+  img:template(shapes[name] ~= nil or not name:find("[\240-\244]"))
+  iconCache[key] = img
+  return img
+end
+
 local function render()
   local want = disabled == true or (disabled == false and cfg.show == "always")
   if not want then
@@ -87,10 +166,10 @@ local function render()
     item:setMenu(menu)
   end
   if disabled then
-    item:setTitle(cfg.awakeIcon)
+    item:setIcon(icon(cfg.awakeIcon, false), true)
     item:setTooltip("lidsleep: the Mac stays awake with the lid closed")
   else
-    item:setTitle(hs.styledtext.new(cfg.sleepIcon, { color = { white = 0.5, alpha = 0.6 } }))
+    item:setIcon(icon(cfg.sleepIcon, true), true)
     item:setTooltip("lidsleep: closing the lid sleeps the Mac")
   end
 end
