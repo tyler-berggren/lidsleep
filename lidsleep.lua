@@ -4,7 +4,8 @@
 --
 --   lid sleep off   a coffee cup in the menu bar: closing the lid will NOT sleep the Mac
 --   lid sleep on    no icon (the macOS default), or a dim ☾ with "show": "always"
---   click the icon  see the state and switch it; macOS asks for your password
+--   click the icon  see the state and switch it (macOS asks for your password, unless
+--                   install.sh --passwordless added a sudo rule for it)
 --
 -- It reads `pmset -g` every few seconds and after the Mac wakes, so a change made in a
 -- terminal (`lidsleep`, `sudo pmset -a disablesleep 1`) shows up on its own.
@@ -52,12 +53,10 @@ local function loadConfig()
   cfg.iconOffset = tonumber(cfg.iconOffset) or defaults.iconOffset
 end
 
-local function setDisabled(value)
-  switching = true
-  if item then item:setTitle("…") end
+-- Ask for the admin password with the macOS dialog. osascript runs as its own task, so
+-- Hammerspoon (and other modules' hotkeys) keep working while the dialog is up.
+local function setWithPassword(value)
   local cmd = "do shell script \"/usr/bin/pmset -a disablesleep " .. value .. "\" with administrator privileges"
-  -- osascript runs as its own task, so Hammerspoon (and other modules' hotkeys) keep working
-  -- while the password dialog is up.
   hs.task.new("/usr/bin/osascript", function(code, _, err)
     switching = false
     if code ~= 0 and not (err or ""):match("%-128") then -- -128: the user clicked Cancel
@@ -66,6 +65,20 @@ local function setDisabled(value)
     end
     M.refresh()
   end, { "-e", cmd }):start()
+end
+
+local function setDisabled(value)
+  switching = true
+  -- Without a password when install.sh --passwordless added the sudo rule for this exact command;
+  -- sudo -n fails at once otherwise, and the password dialog takes over.
+  hs.task.new("/usr/bin/sudo", function(code)
+    if code == 0 then
+      switching = false
+      M.refresh()
+    else
+      setWithPassword(value)
+    end
+  end, { "-n", "/usr/bin/pmset", "-a", "disablesleep", tostring(value) }):start()
 end
 
 local function menu()

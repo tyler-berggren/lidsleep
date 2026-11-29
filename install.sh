@@ -6,9 +6,14 @@
 #   ./install.sh --no-menubar      the `lidsleep` command only, without Hammerspoon or the icon
 #   ./install.sh --show <when>     "awake" (default): an icon only while lid sleep is off;
 #                                  "always": an icon in both states
+#   ./install.sh --passwordless    let you switch lid sleep without typing your password: a sudo
+#                                  rule for exactly `pmset -a disablesleep 0` and `1`, for your
+#                                  user only (asks for your password once, to add it)
+#   ./install.sh --password        remove that rule: switching asks for your password again
 #   ./install.sh --status          what's installed, and the current state
-#   ./install.sh --uninstall       remove the command, the Hammerspoon hook and the module link
-#                                  (keeps Hammerspoon, your settings, and the lid setting itself)
+#   ./install.sh --uninstall       remove the command, the Hammerspoon hook, the module link and
+#                                  the sudo rule (keeps Hammerspoon, your settings, and the lid
+#                                  setting itself)
 #
 # What it does:
 #   - links ~/.local/bin/lidsleep to the lidsleep script in this folder (BIN_DIR to change it)
@@ -35,7 +40,34 @@ BREW_BIN="/opt/homebrew/bin"                 # Apple silicon
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf '! %s\n' "$*" >&2; }
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+
+SUDOERS="/etc/sudoers.d/lidsleep"
+
+# The rule names the full path and both exact argument lists, so it allows nothing else: not
+# other pmset settings, not other values.
+add_sudo_rule() {
+  local user tmp
+  user="$(id -un)"
+  tmp="$(mktemp)"
+  printf '%s\n' \
+    "# Added by lidsleep install.sh --passwordless (https://github.com/tyler-berggren/lidsleep)." \
+    "# Lets $user switch sleep on lid close without a password, and nothing else." \
+    "# Remove with: ./install.sh --password, or: sudo rm $SUDOERS" \
+    "$user ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1" > "$tmp"
+  /usr/sbin/visudo -cqf "$tmp" || { rm -f "$tmp"; warn "The sudo rule didn't validate; nothing was changed."; exit 1; }
+  say "Adding $SUDOERS (sudo asks for your password this once)..."
+  sudo /usr/bin/install -m 0440 -o root -g wheel "$tmp" "$SUDOERS" || { rm -f "$tmp"; exit 1; }
+  rm -f "$tmp"
+  # A broken sudoers file would lock sudo out entirely, so check the whole set and undo on failure.
+  if ! sudo /usr/sbin/visudo -cq; then
+    sudo rm -f "$SUDOERS"
+    warn "sudo's configuration didn't validate with the rule; removed it again."
+    exit 1
+  fi
+}
+
+has_sudo_rule() { [ -e "$SUDOERS" ]; }
 
 config_set() {  # config_set <key> <value>; value "default" removes the key
   mkdir -p "$(dirname "$CONFIG")"
@@ -87,6 +119,7 @@ while [ $# -gt 0 ]; do
       [ -L "$HS_LINK" ] && say "module:   $HS_LINK -> $(readlink "$HS_LINK")" || say "module:   not linked"
       grep -qxF -e "$BEGIN" "$HS_INIT" 2>/dev/null && say "init.lua: hooked" || say "init.lua: not hooked"
       [ -f "$CONFIG" ] && say "config:   $(tr -d '\n' < "$CONFIG" | tr -s ' ')" || say "config:   none (icon only while lid sleep is off)"
+      has_sudo_rule && say "password: not needed to switch ($SUDOERS)" || say "password: asked each time you switch (--passwordless to change)"
       say "state:    $("$CLI_SRC" status || true)"
       if pgrep -x Hammerspoon >/dev/null; then
         say "running:  $("$BREW_BIN/hs" -t 5 -c 'return package.loaded["lidsleep"] and package.loaded["lidsleep"].status() or "module not loaded"' 2>&1)"
@@ -99,9 +132,27 @@ while [ $# -gt 0 ]; do
       [ -L "$HS_LINK" ] && rm "$HS_LINK"
       [ -L "$CLI_LINK" ] && rm "$CLI_LINK"
       pgrep -x Hammerspoon >/dev/null && reload_hammerspoon
+      if has_sudo_rule; then
+        say "Removing $SUDOERS (sudo may ask for your password)..."
+        sudo rm -f "$SUDOERS"
+      fi
       say "Removed the lidsleep command, hook and module link."
       say "Left in place: Hammerspoon, $CONFIG, and the lid setting as it is now:"
       say "  $("$CLI_SRC" status || true)"
+      exit 0 ;;
+    --passwordless)
+      [ "$(uname)" = "Darwin" ] || { warn "lidsleep is macOS only."; exit 1; }
+      add_sudo_rule
+      say "Done: lidsleep, lidsleep on/off and the menu bar icon switch without a password now."
+      exit 0 ;;
+    --password)
+      if has_sudo_rule; then
+        say "Removing $SUDOERS (sudo may ask for your password)..."
+        sudo rm -f "$SUDOERS"
+        say "Done: switching asks for your password again."
+      else
+        say "No sudo rule to remove: switching already asks for your password."
+      fi
       exit 0 ;;
     --no-menubar) MENUBAR=""; shift ;;
     --show)

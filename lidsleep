@@ -10,7 +10,7 @@
 #   lidsleep off       lid sleep off: the Mac stays awake with the lid closed
 #
 # Switching changes a system setting (`pmset -a disablesleep`), so it asks for your password
-# through sudo.
+# through sudo, unless `./install.sh --passwordless` has added a sudo rule for exactly that.
 
 GREEN=$'\e[32m'; RED=$'\e[31m'; BOLD=$'\e[1m'; RESET=$'\e[0m'
 [ -t 1 ] || { GREEN=""; RED=""; BOLD=""; RESET=""; }
@@ -31,7 +31,11 @@ print_status() {
 }
 
 apply() {  # apply 0|1  (the value of disablesleep)
-  sudo pmset -a disablesleep "$1" || exit 1
+  # Without a password when install.sh --passwordless added the sudo rule, which matches this
+  # exact command line; otherwise sudo asks.
+  sudo -n /usr/bin/pmset -a disablesleep "$1" 2>/dev/null \
+    || sudo /usr/bin/pmset -a disablesleep "$1" \
+    || exit 1
   print_status
 }
 

@@ -30,6 +30,7 @@ lidsleep adds both:
 - [Requirements](#requirements)
 - [Install](#install)
 - [Using it](#using-it)
+- [Switching without a password](#switching-without-a-password)
 - [Settings](#settings)
 - [How it works](#how-it-works)
 - [Things to know](#things-to-know)
@@ -44,7 +45,7 @@ lidsleep adds both:
 |---|---|
 | **macOS** | A MacBook. Tested on macOS 27; `pmset disablesleep` has been around for many releases. |
 | **[Homebrew](https://brew.sh)** | Only for the menu bar icon: the installer uses it to install Hammerspoon. With `--no-menubar` you need nothing but macOS. |
-| **An admin account** | Changing the setting asks for your password (sudo in the terminal, a macOS dialog from the menu bar). |
+| **An admin account** | Changing the setting asks for your password (sudo in the terminal, a macOS dialog from the menu bar), unless you [switch without a password](#switching-without-a-password). |
 
 ## Install
 
@@ -83,6 +84,7 @@ command:  /Users/you/.local/bin/lidsleep -> /Users/you/dev/lidsleep/lidsleep
 module:   /Users/you/.hammerspoon/lidsleep.lua -> /Users/you/dev/lidsleep/lidsleep.lua
 init.lua: hooked
 config:   none (icon only while lid sleep is off)
+password: asked each time you switch (--passwordless to change)
 state:    Lid sleep: ON — Mac sleeps normally when the lid closes
 running:  lid sleep ON (normal); icon hidden; show awake; every 5s
 ```
@@ -106,6 +108,27 @@ Lid sleep: OFF — Mac stays awake with the lid closed
 
 In the menu bar, the coffee cup means lid sleep is off. Click it to see the state and pick
 **Sleep when the lid closes (normal)**; macOS asks for your password.
+
+## Switching without a password
+
+```bash
+./install.sh --passwordless
+```
+
+This adds a sudo rule, `/etc/sudoers.d/lidsleep`, that lets your user run exactly
+`/usr/bin/pmset -a disablesleep 0` and `/usr/bin/pmset -a disablesleep 1` without a password, and
+nothing else: no other pmset setting, no other value, no other user. It asks for your password
+once, to add the rule, and checks sudo's whole configuration afterwards, taking the rule out
+again if anything fails to validate. From then on `lidsleep`, `lidsleep on`/`off` and the menu bar
+icon switch straight away.
+
+The trade-off: any program running as you can now turn sleep off or on without asking. That's all
+it can do with the rule, but it could, say, keep a closed MacBook awake in a bag. To put the
+password back:
+
+```bash
+./install.sh --password
+```
 
 ## Settings
 
@@ -134,8 +157,12 @@ including on lid close; `0` puts it back. `pmset -g` reports `SleepDisabled 1` w
 
 The command reads and sets it directly. The Hammerspoon module runs `pmset -g` every `interval`
 seconds and when the Mac wakes or unlocks, as a background task so Hammerspoon never waits on it,
-and shows or hides the icon. Switching from the menu runs `pmset` through
-`osascript ... with administrator privileges`, which is where the password dialog comes from.
+and shows or hides the icon.
+
+Switching, from either half, first tries `sudo -n /usr/bin/pmset -a disablesleep <0|1>`, which
+succeeds without a password only when the `--passwordless` rule is there and fails at once
+otherwise. Then the command falls back to plain `sudo`, and the menu to
+`osascript ... with administrator privileges`, which is where its password dialog comes from.
 
 ## Things to know
 
@@ -152,7 +179,8 @@ and shows or hides the icon. Switching from the menu runs `pmset` through
 ./install.sh --uninstall
 ```
 
-This removes the command link, the module link and the block in `~/.hammerspoon/init.lua`. It
+This removes the command link, the module link, the block in `~/.hammerspoon/init.lua` and the
+`--passwordless` sudo rule, if you added it (sudo asks for your password for that). It
 doesn't change the lid setting, and prints what it is, so run `lidsleep on` first if you want the
 normal behaviour back. Hammerspoon and `~/.config/lidsleep/` are left in place.
 
