@@ -64,8 +64,17 @@ The installer is safe to re-run, and does this:
    `~/.hammerspoon/init.lua` that loads it. Anything else in your `init.lua` is left alone.
 4. Starts or reloads Hammerspoon.
 
-The module needs no Accessibility or other permissions. If Hammerspoon is new on this Mac, tick
-**Hammerspoon → Preferences → Launch Hammerspoon at login** so the icon is there after a restart.
+The module needs no Accessibility or other permissions.
+
+To have the icon there after a restart, and to keep it in the menu bar while lid sleep is on, so
+you can switch from there both ways without the terminal:
+
+```bash
+./install.sh --login --show always
+```
+
+Both are also in the icon's menu (see [Using it](#using-it)). Opening at login only starts the
+icon; it never changes the lid setting.
 
 Just the command, no Hammerspoon:
 
@@ -83,10 +92,11 @@ Check everything at once:
 command:  /Users/you/.local/bin/lidsleep -> /Users/you/dev/lidsleep/lidsleep
 module:   /Users/you/.hammerspoon/lidsleep.lua -> /Users/you/dev/lidsleep/lidsleep.lua
 init.lua: hooked
-config:   none (icon only while lid sleep is off)
+config:   { "show": "always"}
+login:    on (Hammerspoon opens at login)
 password: asked each time you switch (--passwordless to change)
 state:    Lid sleep: ON — Mac sleeps normally when the lid closes
-running:  lid sleep ON (normal); icon hidden; show awake; every 5s
+running:  lid sleep ON (normal); icon shown; show always; every 5s; open at login on
 ```
 
 ## Using it
@@ -106,8 +116,16 @@ Switching asks for your password (sudo), then prints the new state:
 Lid sleep: OFF — Mac stays awake with the lid closed
 ```
 
-In the menu bar, the coffee cup means lid sleep is off. Click it to see the state and pick
-**Sleep when the lid closes (normal)**; macOS asks for your password.
+In the menu bar, the coffee cup means lid sleep is off. With **Show this icon while lid sleep is
+on** ticked, a dim crescent takes its place while lid sleep is on, so the icon is always there to
+switch from. Its menu:
+
+| Item | |
+|---|---|
+| **Sleep when the lid closes (normal)** | Lid sleep on. macOS asks for your password, unless you [switch without one](#switching-without-a-password). |
+| **Stay awake with the lid closed** | Lid sleep off. Same. |
+| **Show this icon while lid sleep is on** | The `show` setting: ticked is `"always"`, unticked is `"awake"`. Unticked, the icon goes away while lid sleep is on, and the terminal is the way back. |
+| **Open at login** | Hammerspoon's own *Launch at login*, so it applies to anything else you run in Hammerspoon too. It starts the icon; it never changes the lid setting. `./install.sh --login` / `--no-login` set it too. |
 
 ## Switching without a password
 
@@ -137,7 +155,7 @@ password back:
 
 | Key | Default | |
 |---|---|---|
-| `show` | `"awake"` | `"awake"`: an icon only while lid sleep is off. `"always"`: an icon in both states (a dim crescent while it's on), so you can switch it off from the menu bar too. `./install.sh --show always` sets it. |
+| `show` | `"awake"` | `"awake"`: an icon only while lid sleep is off. `"always"`: an icon in both states (a dim crescent while it's on), so you can switch either way from the menu bar. The icon's menu and `./install.sh --show always` set it. |
 | `awakeIcon` | `"cup"` | The icon while lid sleep is off: `"cup"`, a coffee cup drawn at the height of the system icons, or any text, such as an emoji. |
 | `sleepIcon` | `"moon"` | The icon while lid sleep is on, with `"show": "always"`: `"moon"`, a crescent, or any text. |
 | `interval` | `5` | Seconds between checks. |

@@ -5,7 +5,9 @@
 --   lid sleep off   a coffee cup in the menu bar: closing the lid will NOT sleep the Mac
 --   lid sleep on    no icon (the macOS default), or a dim ☾ with "show": "always"
 --   click the icon  see the state and switch it (macOS asks for your password, unless
---                   install.sh --passwordless added a sudo rule for it)
+--                   install.sh --passwordless added a sudo rule for it); also in its menu:
+--                   "Show this icon while lid sleep is on" (the "show" setting) and
+--                   "Open at login" (Hammerspoon's own; it never changes the lid setting)
 --
 -- It reads `pmset -g` every few seconds and after the Mac wakes, so a change made in a
 -- terminal (`lidsleep`, `sudo pmset -a disablesleep 1`) shows up on its own.
@@ -53,6 +55,36 @@ local function loadConfig()
   cfg.iconOffset = tonumber(cfg.iconOffset) or defaults.iconOffset
 end
 
+-- Change one setting in config.json, keeping the rest of the file. nil removes the key (back to
+-- the default). Writes through a symlink, e.g. to a dotfiles repo.
+local function configSet(key, value)
+  local data = {}
+  local f = io.open(M.configPath, "r")
+  if f then
+    local ok, d = pcall(hs.json.decode, f:read("*a"))
+    f:close()
+    if ok and type(d) == "table" then data = d end
+  end
+  data[key] = value
+  os.execute("/bin/mkdir -p '" .. HOME .. "/.config/lidsleep'")
+  local out = io.open(M.configPath, "w")
+  if not out then hs.alert.show("lidsleep: couldn't save " .. M.configPath); return end
+  out:write(next(data) and hs.json.encode(data, true) or "{}", "\n")
+  out:close()
+  cfg[key] = value == nil and defaults[key] or value
+end
+
+-- Hammerspoon runs lidsleep, so opening at login is Hammerspoon's own setting (it applies to
+-- everything else Hammerspoon runs too). It only starts the icon; it never changes the lid setting.
+local function toggleLogin()
+  hs.autoLaunch(not hs.autoLaunch())
+end
+
+local function toggleAlwaysShow()
+  configSet("show", cfg.show ~= "always" and "always" or nil)
+  M.refresh()
+end
+
 -- Ask for the admin password with the macOS dialog. osascript runs as its own task, so
 -- Hammerspoon (and other modules' hotkeys) keep working while the dialog is up.
 local function setWithPassword(value)
@@ -91,6 +123,10 @@ local function menu()
       disabled = switching or disabled == false, fn = function() setDisabled(0) end },
     { title = "Stay awake with the lid closed", checked = disabled == true,
       disabled = switching or disabled == true, fn = function() setDisabled(1) end },
+    { title = "-" },
+    { title = "Show this icon while lid sleep is on", checked = cfg.show == "always",
+      fn = toggleAlwaysShow },
+    { title = "Open at login", checked = hs.autoLaunch(), fn = toggleLogin },
   }
 end
 
@@ -200,11 +236,13 @@ function M.refresh()
   end, { "-g" }):start()
 end
 
+M.menu = menu  -- the icon's menu, as a table (for scripting and tests)
+
 function M.status()
   local state = disabled == nil and "not read yet"
     or (disabled and "lid sleep OFF (stays awake)" or "lid sleep ON (normal)")
-  return string.format("%s; icon %s; show %s; every %ss", state,
-    item and "shown" or "hidden", cfg.show, cfg.interval)
+  return string.format("%s; icon %s; show %s; every %ss; open at login %s", state,
+    item and "shown" or "hidden", cfg.show, cfg.interval, hs.autoLaunch() and "on" or "off")
 end
 
 function M.start()

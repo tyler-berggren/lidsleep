@@ -6,6 +6,8 @@
 #   ./install.sh --no-menubar      the `lidsleep` command only, without Hammerspoon or the icon
 #   ./install.sh --show <when>     "awake" (default): an icon only while lid sleep is off;
 #                                  "always": an icon in both states
+#   ./install.sh --login           open Hammerspoon, and with it the icon, at login (it never
+#                                  changes the lid setting); --no-login to stop
 #   ./install.sh --passwordless    let you switch lid sleep without typing your password: a sudo
 #                                  rule for exactly `pmset -a disablesleep 0` and `1`, for your
 #                                  user only (asks for your password once, to add it)
@@ -40,7 +42,7 @@ BREW_BIN="/opt/homebrew/bin"                 # Apple silicon
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf '! %s\n' "$*" >&2; }
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 SUDOERS="/etc/sudoers.d/lidsleep"
 
@@ -111,7 +113,24 @@ link() {  # link <src> <dest>: leave a different real file alone; replace links 
   ln -sfn "$1" "$2"
 }
 
-MENUBAR=1; SHOW=""
+# Hammerspoon's own "Launch Hammerspoon at login" (the same switch as in its Preferences).
+set_login() {  # set_login true|false
+  [ -d /Applications/Hammerspoon.app ] || { warn "Hammerspoon isn't installed; run ./install.sh first."; exit 1; }
+  pgrep -x Hammerspoon >/dev/null || { open -a Hammerspoon; sleep 2; }
+  "$BREW_BIN/hs" -t 5 -c "hs.autoLaunch($1)" >/dev/null 2>&1 \
+    || { warn "Couldn't reach Hammerspoon. Set it in Hammerspoon > Preferences > Launch Hammerspoon at login."; exit 1; }
+}
+
+login_state() {
+  pgrep -x Hammerspoon >/dev/null || { echo "unknown (Hammerspoon not running)"; return; }
+  case "$("$BREW_BIN/hs" -t 5 -c 'return tostring(hs.autoLaunch())' 2>/dev/null | tail -1)" in
+    true) echo "on (Hammerspoon opens at login)" ;;
+    false) echo "off (--login to turn on)" ;;
+    *) echo "unknown" ;;
+  esac
+}
+
+MENUBAR=1; SHOW=""; LOGIN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --status)
@@ -119,6 +138,7 @@ while [ $# -gt 0 ]; do
       [ -L "$HS_LINK" ] && say "module:   $HS_LINK -> $(readlink "$HS_LINK")" || say "module:   not linked"
       grep -qxF -e "$BEGIN" "$HS_INIT" 2>/dev/null && say "init.lua: hooked" || say "init.lua: not hooked"
       [ -f "$CONFIG" ] && say "config:   $(tr -d '\n' < "$CONFIG" | tr -s ' ')" || say "config:   none (icon only while lid sleep is off)"
+      say "login:    $(login_state)"
       has_sudo_rule && say "password: not needed to switch ($SUDOERS)" || say "password: asked each time you switch (--passwordless to change)"
       say "state:    $("$CLI_SRC" status || true)"
       if pgrep -x Hammerspoon >/dev/null; then
@@ -154,6 +174,8 @@ while [ $# -gt 0 ]; do
         say "No sudo rule to remove: switching already asks for your password."
       fi
       exit 0 ;;
+    --login)    LOGIN=true; shift ;;
+    --no-login) LOGIN=false; shift ;;
     --no-menubar) MENUBAR=""; shift ;;
     --show)
       SHOW="${2:?--show needs awake, always or default}"
@@ -197,9 +219,12 @@ printf '%s\nlidsleep = require("lidsleep")\n%s\n' "$BEGIN" "$END" >> "$HS_INIT"
 
 reload_hammerspoon
 
+[ -n "$LOGIN" ] && { sleep 2; set_login "$LOGIN"; }
+
 say ""
 say "lidsleep is installed. Run: lidsleep"
 say "The menu bar shows a coffee cup while lid sleep is off (the Mac stays awake with the lid closed)."
-say "If Hammerspoon is new on this Mac: Hammerspoon > Preferences > Launch Hammerspoon at login."
+say "Its menu can keep the icon showing while lid sleep is on, and open it at login."
+say "Open at login: $(login_state)"
 say ""
 say "Check it any time: $0 --status"
